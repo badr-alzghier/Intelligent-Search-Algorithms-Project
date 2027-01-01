@@ -1,9 +1,10 @@
-"""Phase 1 editing dialogs. Changes stay in the form until the user saves."""
+"""Catalog editing dialogs. Changes stay in the form until the user saves."""
 from copy import deepcopy
 
 import flet as ft
 
 from Data import DAYS, SPECIALIZATIONS, new_id, samples
+from Data.common import SESSION_HOURS, SLOTS_PER_DAY
 from .availability import WeeklyEditor
 from .controls import (
     DANGER, I, LINE, MUTED, P, STRETCH, W, WHITE, WINE,
@@ -21,9 +22,29 @@ def person_id(dropdown):
     return None if dropdown.value == "-" else dropdown.value
 
 
+def session_label(course, session):
+    label = "Lecture" if course is session else session["name"]
+    return f'{course["name"]} · {label} (Year {course["year"]}, {course["specialization"]})'
+
+
+def removal_details(dataset, sessions):
+    """List each assignment and the other groups that would lose a link."""
+    people = {p["id"]: p["name"] for p in dataset["instructors"]}
+    links = {g["id"]: session_label(c, g) for c in dataset["courses"] for g in c["groups"]}
+    details = []
+    for session in sessions:
+        label = "Lecture" if "groups" in session else session["name"]
+        teacher = people.get(session["instructor_id"], "Unassigned")
+        details.append(f"{label} · {teacher}")
+        for key in session.get("shared", []):
+            details.append(f"  Shares students with {links[key]}")
+    return "\n".join(details)
+
+
 class Editors:
-    def __init__(self, page, library, refresh):
+    def __init__(self, page, library, refresh, room_uses=None):
         self.page, self.lib, self.refresh = page, library, refresh
+        self.room_uses = room_uses
 
     @property
     def narrow(self):
@@ -72,7 +93,7 @@ class Editors:
         self.lib.upsert(kind, entry)
         return dict(message="Added" if new else "Changes saved", reveal=entry["id"])
 
-    def resource(self, kind, original=None):
+    def resource(self, kind, original=None, *, default_type=None):
         room = kind == "rooms"
         noun = "room" if room else "instructor"
         record = original or {}
@@ -81,10 +102,10 @@ class Editors:
         secondary = "blocked" if room else "preferences"
         name = field("Room name" if room else "Full name", record.get("name", ""),
                      autofocus=True)
-        role = select("Room type" if room else "Teaching role", record.get(key, choices[0]),
+        role = select("Room type" if room else "Teaching role", record.get(key, default_type or choices[0]),
                       [(c, c) for c in choices])
         hours = WeeklyEditor(
-            record.get("availability", [[d, 0, 9] for d in range(len(DAYS))]),
+            record.get("availability", [[d, 0, SLOTS_PER_DAY] for d in range(len(DAYS))]),
             record.get(secondary, []), room=room,
         )
 
@@ -104,7 +125,7 @@ class Editors:
             if course["id"] == course_id:
                 continue
             for group in course["groups"]:
-                caption = f'{course["name"]} · {group["name"]}'
+                caption = session_label(course, group)
                 box = ft.Checkbox(label=caption, value=group["id"] in shared)
                 choices.append((group["id"], box))
 
@@ -128,18 +149,33 @@ class Editors:
         year = select("Year", record.get("year", 4), [(4, "Year 4"), (5, "Year 5")])
         spec = select("Specialization", record.get("specialization", SPECIALIZATIONS[0]),
                       [(s, s) for s in SPECIALIZATIONS])
-        durations = [(2, "2 hours"), (3, "3 hours")]
-        lecture = select("Lecture duration", record.get("lecture_hours", 2), durations)
-        practical = select("Practical duration", record.get("practical_hours", 2), durations)
+        durations = [(hours, f"{hours} hours") for hours in SESSION_HOURS]
+        lecture = select("Lecture duration", record.get("lecture_hours", SESSION_HOURS[0]), durations)
+        practical = select("Practical duration", record.get("practical_hours", SESSION_HOURS[0]), durations)
         lecturer = person_select("Lecture instructor", record.get("instructor_id"), people)
         group_rows = ft.Column(tight=True, spacing=14, horizontal_alignment=STRETCH)
         groups = []
 
         def remove(entry, row):
-            if len(groups) > 1:
+            if len(groups) <= 1:
+                return
+
+            def confirm():
                 groups.remove(entry)
                 group_rows.controls.remove(row)
                 groups[0]["remove"].disabled = len(groups) == 1
+
+            draft = dict(id=entry["id"], name=entry["name"].value.strip() or "Unnamed group",
+                         instructor_id=person_id(entry["teacher"]), shared=entry["shared"])
+            saved = next((g for g in record.get("groups", []) if g["id"] == draft["id"]), None)
+            controls = [text(f'Remove “{draft["name"]}” from this course?', 15)]
+            if saved and saved != draft:
+                controls.append(panel_title("Saved group", removal_details(self.lib.current, [saved])))
+            controls.extend([
+                panel_title("Assignment and links to remove", removal_details(self.lib.current, [draft])),
+                text("This change takes effect when you save the course.", 13, MUTED),
+            ])
+            self.dialog("Remove group", controls, "Remove", confirm, danger=True, width=440)
 
         def add_group(group):
             gid = group["id"]
@@ -221,29 +257,54 @@ class Editors:
 
     def delete(self, kind, item):
         noun = kind[:-1]
-        message = f'Remove “{item["name"]}” from this dataset?'
+        controls = [text(f'Remove “{item["name"]}” from this dataset?', 15)]
+        decision = None
         if kind == "datasets":
-            message = f'Delete “{item["name"]}” and all its records? This cannot be undone.'
+            controls = [
+                text(f'Delete “{item["name"]}” and all its records? This cannot be undone.', 15),
+                text(f'{len(item["courses"])} courses · {len(item["instructors"])} instructors · '
+                     f'{len(item["rooms"])} rooms', 14, MUTED),
+            ]
         elif kind == "courses":
-            message += " This will remove its groups, shared student links and assignments."
+            controls.append(panel_title(
+                "Sessions and links to remove",
+                removal_details(self.lib.current, [item, *item["groups"]]),
+            ))
+        elif kind == "rooms" and self.room_uses:
+            sessions = self.room_uses(item["id"])
+            if sessions:
+                controls.extend([
+                    panel_title("Trial placements in this room", "\n".join(sessions)),
+                    text("Deleting this room invalidates the trial. Cancel to keep it.", 13, MUTED),
+                ])
         elif kind == "instructors":
             affected = [
-                f'{c["name"]} · {"Lecture" if s is c else s["name"]}'
+                session_label(c, s)
                 for c in self.lib.current["courses"] for s in [c, *c["groups"]]
                 if s["instructor_id"] == item["id"]
             ]
             if affected:
-                message += "\n\nThese sessions will become unassigned.\n\n" + "\n".join(affected)
+                options = [("choose", "Choose an action"), ("-", "Clear assignments")]
+                options.extend(
+                    (p["id"], f'Reassign to {p["name"]}')
+                    for p in sorted(self.lib.current["instructors"], key=lambda p: p["name"])
+                    if p["id"] != item["id"]
+                )
+                decision = select("All affected sessions", "choose", options)
+                controls.extend([panel_title("Affected sessions", "\n".join(affected)), decision])
 
         def confirm():
             if kind == "datasets":
                 self.lib.delete(item["id"])
+            elif decision is not None:
+                if not decision.value or decision.value == "choose":
+                    raise ValueError("Choose a replacement instructor or clear the assignments.")
+                self.lib.remove(kind, item["id"], replacement_id=person_id(decision))
             else:
                 self.lib.remove(kind, item["id"])
             return dict(message=noun.capitalize() + " removed")
 
-        self.dialog("Delete " + noun, [text(message, 15)], "Delete", confirm,
-                    danger=True, width=400)
+        self.dialog("Delete " + noun, controls, "Delete", confirm, danger=True, width=460)
 
     def dataset(self, source=None, rename=False):
         title = "Rename dataset" if rename else "Duplicate dataset" if source else "New dataset"
@@ -279,4 +340,6 @@ class Editors:
                         "Choose the year, specialization, durations and practical groups. Use Link shared students to mark groups with students in common."),
             panel_title("Assign instructors",
                         "Open Assignments to choose who teaches each lecture and group. You can leave assignments open while building your catalog."),
+            panel_title("Check the timetable inputs",
+                        "Open Validation to review missing data and try placements. Trial placements are temporary. Recheck after changing scheduling inputs."),
         ], None, None, width=430)

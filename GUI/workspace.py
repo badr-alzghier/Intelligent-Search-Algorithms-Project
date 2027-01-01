@@ -10,12 +10,15 @@ from .controls import (
 from .editors import Editors
 from .navigation import SECTIONS, sidebar
 from .records import RecordTable
+from .validation import ValidationView
 
 
 class Workspace:
     def __init__(self, page, library):
         self.page, self.lib = page, library
-        self.edit = Editors(page, library, self.refresh)
+        self.edit = Editors(page, library, self.refresh,
+                            room_uses=lambda room: self.validation.room_uses(room))
+        self.validation = ValidationView(library, self.edit, self.render)
         self.root = ft.Row(expand=True, spacing=0, vertical_alignment=STRETCH)
         self.kind = "courses"
         self.reset()
@@ -35,8 +38,12 @@ class Workspace:
         self.render()
 
     def refresh(self, message, reveal=None, navigate=None):
+        self.validation.after_save()
         if navigate:
             self.go(navigate)
+        elif self.kind == "validation":
+            self.validation.check()
+            self.render()
         else:
             if reveal and not any(r["id"] == reveal for r in self.filtered()):
                 self.reset()
@@ -60,6 +67,7 @@ class Workspace:
         self.go("courses")
 
     def top_bar(self):
+        stale = self.validation.outdated and self.kind != "validation"
         items = [
             menu_item(d["name"], lambda _, k=d["id"]: self.open_dataset(k),
                       I.CHECK_ROUNDED if d["id"] == self.lib.current["id"] else I.FOLDER_OUTLINED)
@@ -75,10 +83,12 @@ class Workspace:
                 line(self.lib.current["name"], 14, INK, W.W_600, expand=True, expand_loose=True),
                 ft.Icon(I.KEYBOARD_ARROW_DOWN_ROUNDED, size=19, color=MUTED),
             ], spacing=9, tight=True),
-            height=40, max_width=min(330, self.body_width - 62),
+            height=40, max_width=min(330, self.body_width - (405 if stale else 230)),
         )
-        controls = []
-        controls.extend([popup(items, "Switch dataset", switcher), ft.Container(expand=True)])
+        controls = [popup(items, "Switch dataset", switcher), ft.Container(expand=True)]
+        if stale:
+            controls.append(ft.TextButton("Checks outdated", icon=I.UPDATE_ROUNDED,
+                                          on_click=lambda _: self.go("validation")))
         if self.body_width >= 560:
             controls.extend([
                 ft.Icon(I.CHECK_CIRCLE_OUTLINE_ROUNDED, size=16, color=MUTED),
@@ -251,16 +261,8 @@ class Workspace:
             padding=P.only(left=table.pad, right=table.pad - 7), height=56,
         ))
 
-    def render(self):
-        self.width, self.height = self.page.width or 1300, self.page.height or 820
-        self.rail = self.width < 1020
-        self.nav_width = 74 if self.rail else 232 if self.width < 1240 else 248
-        self.gutter = 25 if self.rail else 32 if self.width < 1240 else 42
-        self.body_width = self.width - self.nav_width - 2 * self.gutter
+    def catalog_view(self, top, gap, bottom):
         self.stacked = self.body_width < 630 and self.kind != "datasets"
-        short = self.height < 670
-        self.bar_height = 54 if short else 68
-        top, gap, bottom = (14, 12, 14) if short else (29, 21, 28)
         overhead = self.bar_height + top + 46 + 2 * gap + (98 if self.stacked else 44) + bottom
         rows_height = self.height - overhead - 104
         self.limit = min(14, max(1, int(rows_height / 68)))
@@ -278,10 +280,22 @@ class Workspace:
             self.listing, bgcolor=WHITE, border=ft.Border.all(1, LINE),
             border_radius=18, clip_behavior=ft.ClipBehavior.ANTI_ALIAS, expand=True,
         )
-        body = ft.Column([
+        return ft.Column([
             ft.Row([heading, self.add_button()], height=46, spacing=8),
             self.toolbar(), table,
         ], horizontal_alignment=STRETCH, spacing=gap)
+
+    def render(self):
+        self.width, self.height = self.page.width or 1300, self.page.height or 820
+        self.rail = self.width < 1020
+        self.nav_width = 74 if self.rail else 232 if self.width < 1240 else 248
+        self.gutter = 25 if self.rail else 32 if self.width < 1240 else 42
+        self.body_width = self.width - self.nav_width - 2 * self.gutter
+        short = self.height < 670
+        self.bar_height = 54 if short else 68
+        top, gap, bottom = (14, 12, 14) if short else (29, 21, 28)
+        body = (self.validation.view(gap) if self.kind == "validation"
+                else self.catalog_view(top, gap, bottom))
         main = ft.Column([
             self.top_bar(), ft.Container(body, expand=True,
                 padding=P.only(left=self.gutter, right=self.gutter, top=top, bottom=bottom)),

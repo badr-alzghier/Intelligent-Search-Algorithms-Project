@@ -180,11 +180,16 @@ class Library:
                 try:
                     _sync_links(records, old, item)
                 except (KeyError, TypeError) as exc:
-                    raise ValueError("Check the course's practical groups and shared students.") from exc
+                    raise ValueError(
+                        f'{item.get("name", "Course")}. Check practical groups and shared students.'
+                    ) from exc
 
-    def remove(self, kind, record_id):
+    def remove(self, kind, record_id, *, replacement_id=None):
+        """Remove a record and transfer or clear its instructor assignments in one save."""
         if kind not in _KINDS:
             raise ValueError("Unknown record type.")
+        if replacement_id is not None and kind != "instructors":
+            raise ValueError("Only teaching assignments can be reassigned.")
         with self._edit() as state:
             dataset = _find(state["datasets"], state["active"])
             records = dataset[kind]
@@ -193,7 +198,9 @@ class Library:
             if kind == "courses":
                 _sync_links(records, old)
             if kind == "instructors":
+                if replacement_id is not None and not any(p["id"] == replacement_id for p in records):
+                    raise ValueError("Choose another instructor from this dataset.")
                 for course in dataset["courses"]:
                     for session in [course, *course["groups"]]:
                         if session["instructor_id"] == record_id:
-                            session["instructor_id"] = None
+                            session["instructor_id"] = replacement_id

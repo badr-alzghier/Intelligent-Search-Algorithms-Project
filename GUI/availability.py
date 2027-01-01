@@ -2,12 +2,12 @@
 
 import flet as ft
 
-from Data import DAYS
+from Data.common import DAYS, TIMES
 
 
 _WINE = "#7A193B"
 _MUTED = "#756970"
-_HOURS = [f"{hour:02}:30–{hour + 1:02}:30" for hour in range(8, 17)]
+_HOURS = [f"{start}–{end}" for start, end in zip(TIMES, TIMES[1:])]
 _AVAILABLE, _SPECIAL, _OFF = range(3)
 
 
