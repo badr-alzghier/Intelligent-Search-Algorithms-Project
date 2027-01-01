@@ -1,0 +1,291 @@
+"""Manage the active dataset, filters, pagination and workspace layout."""
+
+import flet as ft
+
+from Data import SPECIALIZATIONS
+from .controls import (
+    BLUSH, CANVAS, CENTER, I, INK, LINE, MUTED, OUTLINE, P, STRETCH, W, WHITE, WINE,
+    empty_state, icon_btn, line, menu_item, popup, primary, text,
+)
+from .editors import Editors
+from .navigation import SECTIONS, sidebar
+from .records import RecordTable
+
+
+class Workspace:
+    def __init__(self, page, library):
+        self.page, self.lib = page, library
+        self.edit = Editors(page, library, self.refresh)
+        self.root = ft.Row(expand=True, spacing=0, vertical_alignment=STRETCH)
+        self.kind = "courses"
+        self.reset()
+        self.render()
+        page.on_resize = lambda _: self.render()
+        page.add(self.root)
+
+    def reset(self):
+        self.query = ""
+        self.filters = {}
+        self.index = 0
+        self.ascending = None
+
+    def go(self, section):
+        self.kind = section
+        self.reset()
+        self.render()
+
+    def refresh(self, message, reveal=None, navigate=None):
+        if navigate:
+            self.go(navigate)
+        else:
+            if reveal and not any(r["id"] == reveal for r in self.filtered()):
+                self.reset()
+            if reveal:
+                rows = self.filtered()
+                self.index = next(i for i, row in enumerate(rows) if row["id"] == reveal) // self.limit
+            self.render()
+        self.page.show_dialog(ft.SnackBar(
+            text(message, 14, WHITE), bgcolor=INK, duration=1700,
+            behavior=ft.SnackBarBehavior.FLOATING, width=min(self.width - 36, 290),
+            shape=ft.RoundedRectangleBorder(radius=14),
+        ))
+
+    def open_dataset(self, key):
+        if key != self.lib.current["id"]:
+            try:
+                self.lib.switch(key)
+            except (ValueError, OSError) as exc:
+                self.edit.dialog("Cannot open dataset", [text(str(exc))], None, None)
+                return
+        self.go("courses")
+
+    def top_bar(self):
+        items = [
+            menu_item(d["name"], lambda _, k=d["id"]: self.open_dataset(k),
+                      I.CHECK_ROUNDED if d["id"] == self.lib.current["id"] else I.FOLDER_OUTLINED)
+            for d in self.lib.datasets
+        ]
+        items += [
+            menu_item("New dataset", lambda _: self.edit.dataset(), I.ADD_ROUNDED, WINE),
+            menu_item("Manage datasets", lambda _: self.go("datasets"), I.STORAGE_ROUNDED),
+        ]
+        switcher = ft.Container(
+            ft.Row([
+                ft.Icon(I.FOLDER_OPEN_OUTLINED, size=21, color=WINE),
+                line(self.lib.current["name"], 14, INK, W.W_600, expand=True, expand_loose=True),
+                ft.Icon(I.KEYBOARD_ARROW_DOWN_ROUNDED, size=19, color=MUTED),
+            ], spacing=9, tight=True),
+            height=40, max_width=min(330, self.body_width - 62),
+        )
+        controls = []
+        controls.extend([popup(items, "Switch dataset", switcher), ft.Container(expand=True)])
+        if self.body_width >= 560:
+            controls.extend([
+                ft.Icon(I.CHECK_CIRCLE_OUTLINE_ROUNDED, size=16, color=MUTED),
+                line("Saved locally", 13, MUTED),
+                ft.Container(width=1, height=21, bgcolor=LINE, margin=P.symmetric(horizontal=9)),
+            ])
+        controls.append(icon_btn(I.HELP_OUTLINE_ROUNDED, "Help", lambda _: self.edit.help(), size=21))
+        return ft.Container(
+            ft.Row(controls, spacing=7), bgcolor=CANVAS, height=self.bar_height,
+            padding=P.only(left=self.gutter, right=self.gutter - 7),
+            border=ft.Border.only(bottom=ft.BorderSide(1, LINE)),
+        )
+
+    def add_button(self):
+        if self.kind == "datasets":
+            return primary("New dataset", lambda _: self.edit.dataset(), I.ADD_ROUNDED)
+        if self.kind == "assignments":
+            return ft.OutlinedButton("Add instructor", icon=I.PERSON_ADD_OUTLINED,
+                                     on_click=lambda _: self.add_instructor(), height=43)
+        kind = self.kind
+        def add(_):
+            if kind == "courses":
+                self.edit.course()
+            else:
+                self.edit.resource(kind)
+        return primary("Add " + kind[:-1], add, I.ADD_ROUNDED)
+
+    def add_instructor(self):
+        self.go("instructors")
+        self.edit.resource("instructors")
+
+    def records(self):
+        if self.kind == "datasets":
+            return self.lib.datasets
+        return self.lib.current["courses" if self.kind == "assignments" else self.kind]
+
+    def filtered(self):
+        rows = self.records()
+        search = self.query.strip().casefold()
+        if search:
+            rows = [r for r in rows if any(search in r.get(k, "").casefold()
+                    for k in ("name", "code", "specialization", "role", "type"))]
+        for key, value in self.filters.items():
+            if key == "status":
+                rows = [r for r in rows if all(s["instructor_id"] for s in [r, *r["groups"]])
+                        == (value == "Assigned")]
+            else:
+                rows = [r for r in rows if r[key] == value]
+        if self.ascending is not None:
+            rows = sorted(rows, key=lambda r: r["name"].casefold(), reverse=not self.ascending)
+        return rows
+
+    def sort(self, _):
+        self.ascending = not self.ascending
+        self.show_page(0)
+
+    def filter(self, key, value):
+        if value is None:
+            self.filters.pop(key, None)
+        else:
+            self.filters[key] = value
+        self.filter_box.content = self.filter_controls()
+        self.show_page(0)
+
+    def filter_menu(self, key, title, values, min_width):
+        selected = self.filters.get(key)
+        options = [(None, title), *values]
+        label = dict(options)[selected]
+        items = [menu_item(name, lambda _, v=v: self.filter(key, v),
+                           I.CHECK_ROUNDED if v == selected else None, WINE if v == selected else INK)
+                 for v, name in options]
+        shown = ft.Container(
+            ft.Row([
+                line(label, 13.5, WINE if selected else INK, W.W_500),
+                ft.Icon(I.KEYBOARD_ARROW_DOWN_ROUNDED, color=MUTED, size=19),
+            ], tight=True, spacing=10, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            padding=P.symmetric(horizontal=14), bgcolor=BLUSH if selected else WHITE,
+            border_radius=12, border=ft.Border.all(1, "#DDBCC6" if selected else OUTLINE),
+            height=44, min_width=min_width,
+        )
+        return popup(items, title, shown)
+
+    def filter_controls(self):
+        menus = []
+        if self.kind in ("courses", "assignments"):
+            menus.append(self.filter_menu("year", "All years", [(4, "Year 4"), (5, "Year 5")], 112))
+            if self.kind == "courses":
+                menus.append(self.filter_menu("specialization", "All specializations",
+                                              [(s, s) for s in SPECIALIZATIONS], 178))
+            else:
+                menus.append(self.filter_menu("status", "All statuses",
+                                              [(s, s) for s in ("Assigned", "Incomplete")], 145))
+        elif self.kind == "instructors":
+            menus.append(self.filter_menu("role", "All roles",
+                                          [(s, s) for s in ("Professor", "Teaching engineer")], 142))
+        elif self.kind == "rooms":
+            menus.append(self.filter_menu("type", "All types",
+                                          [(s, s) for s in ("Lecture hall", "Lab")], 142))
+        return ft.Row(menus, tight=True, spacing=10, scroll=ft.ScrollMode.AUTO if self.stacked else None)
+
+    def toolbar(self):
+        def changed(_):
+            self.query = search.value or ""
+            clear.visible = bool(self.query)
+            self.show_page(0)
+
+        def clear_query(_):
+            search.value = ""
+            changed(None)
+
+        clear = icon_btn(I.CLOSE_ROUNDED, "Clear search", clear_query)
+        clear.visible = bool(self.query)
+        noun = "courses" if self.kind == "assignments" else self.kind
+        search = ft.TextField(
+            hint_text="Search " + noun + "…", value=self.query, height=44, text_size=14,
+            on_change=changed, prefix_icon=ft.Icon(I.SEARCH_ROUNDED, size=21, color=MUTED),
+            suffix_icon=clear, expand=not self.stacked,
+        )
+        self.filter_box = ft.Container(self.filter_controls())
+        if self.kind == "datasets":
+            return ft.Row([search], height=44)
+        if self.stacked:
+            return ft.Column([search, self.filter_box], spacing=10, horizontal_alignment=STRETCH)
+        return ft.Row([search, self.filter_box], spacing=12)
+
+    def page_button(self, number):
+        active = number == self.index
+        return ft.Container(
+            line(str(number + 1), 13, WINE if active else MUTED, W.W_600),
+            width=32, height=32, bgcolor=BLUSH if active else None, border_radius=9,
+            alignment=CENTER, on_click=lambda _: self.show_page(number), ink=True,
+        )
+
+    def show_page(self, number):
+        rows = self.filtered()
+        count = len(rows)
+        pages = max(1, (count + self.limit - 1) // self.limit)
+        self.index = max(0, min(pages - 1, number))
+        start = self.index * self.limit
+        end = min(start + self.limit, count)
+        table = RecordTable(self.kind, self.body_width, self.lib, self.edit, self.open_dataset)
+        self.listing.controls.clear()
+        if not count:
+            has_data = bool(self.records())
+            label, icon = SECTIONS[self.kind]
+            title = "No matching results" if has_data else f"No {label.lower()} yet"
+            caption = "Try another search or clear the filters." if has_data else (
+                "Add a course first, then assign its instructors." if self.kind == "assignments"
+                else f"Select Add {self.kind[:-1]} to get started."
+            )
+            self.listing.controls.append(empty_state(icon, title, caption))
+            return
+        self.listing.controls.append(table.header(self.sort, self.ascending))
+        self.listing.controls.append(ft.ListView(
+            controls=[table.row(r, self.row_height) for r in rows[start:end]],
+            spacing=0, expand=True, padding=0,
+        ))
+        prev = icon_btn(I.CHEVRON_LEFT_ROUNDED, "Previous page",
+                        lambda _: self.show_page(self.index - 1))
+        nxt = icon_btn(I.CHEVRON_RIGHT_ROUNDED, "Next page", lambda _: self.show_page(self.index + 1))
+        prev.disabled = self.index == 0
+        nxt.disabled = self.index == pages - 1
+        left = max(0, min(self.index - 1, pages - 3))
+        nums = [self.page_button(i) for i in range(left, min(left + 3, pages))]
+        caption = f"{start + 1}–{end} of {count}"
+        if self.body_width >= 500:
+            caption = "Showing " + caption + " " + ("courses" if self.kind == "assignments" else self.kind)
+        self.listing.controls.append(ft.Container(
+            ft.Row([line(caption, 13, MUTED, expand=True), prev, *nums, nxt], spacing=3),
+            padding=P.only(left=table.pad, right=table.pad - 7), height=56,
+        ))
+
+    def render(self):
+        self.width, self.height = self.page.width or 1300, self.page.height or 820
+        self.rail = self.width < 1020
+        self.nav_width = 74 if self.rail else 232 if self.width < 1240 else 248
+        self.gutter = 25 if self.rail else 32 if self.width < 1240 else 42
+        self.body_width = self.width - self.nav_width - 2 * self.gutter
+        self.stacked = self.body_width < 630 and self.kind != "datasets"
+        short = self.height < 670
+        self.bar_height = 54 if short else 68
+        top, gap, bottom = (14, 12, 14) if short else (29, 21, 28)
+        overhead = self.bar_height + top + 46 + 2 * gap + (98 if self.stacked else 44) + bottom
+        rows_height = self.height - overhead - 104
+        self.limit = min(14, max(1, int(rows_height / 68)))
+        self.row_height = min(86, max(60, rows_height / self.limit))
+        label, _ = SECTIONS[self.kind]
+        heading = ft.Row([
+            line(label, 33, INK, W.W_700,
+                 style=ft.TextStyle(letter_spacing=-0.9), expand=True, expand_loose=True),
+            ft.Container(line(str(len(self.records())), 13, WINE, W.W_600), bgcolor=BLUSH,
+                         border_radius=18, padding=P.symmetric(horizontal=10, vertical=4)),
+        ], spacing=12, tight=True, expand=True)
+        self.listing = ft.Column(spacing=0, horizontal_alignment=STRETCH)
+        self.show_page(self.index)
+        table = ft.Container(
+            self.listing, bgcolor=WHITE, border=ft.Border.all(1, LINE),
+            border_radius=18, clip_behavior=ft.ClipBehavior.ANTI_ALIAS, expand=True,
+        )
+        body = ft.Column([
+            ft.Row([heading, self.add_button()], height=46, spacing=8),
+            self.toolbar(), table,
+        ], horizontal_alignment=STRETCH, spacing=gap)
+        main = ft.Column([
+            self.top_bar(), ft.Container(body, expand=True,
+                padding=P.only(left=self.gutter, right=self.gutter, top=top, bottom=bottom)),
+        ], spacing=0, expand=True, horizontal_alignment=STRETCH)
+        navigation = sidebar(self.kind, self.go, width=self.nav_width,
+                             height=self.height, compact=self.rail)
+        self.root.controls = [navigation, main]

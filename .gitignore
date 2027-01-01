@@ -1,0 +1,9 @@
+isap-venv/
+__pycache__/
+*.py[cod]
+.fite-pack-*/
+build/
+dist/
+docs/
+tests/
+*.spec

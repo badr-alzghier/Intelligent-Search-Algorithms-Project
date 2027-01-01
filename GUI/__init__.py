@@ -1,0 +1,1 @@
+"""FITE desktop interface."""

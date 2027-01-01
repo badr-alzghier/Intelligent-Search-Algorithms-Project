@@ -1,0 +1,2 @@
+flet[desktop,cli]==1.2.3
+pyinstaller==6.22.3
