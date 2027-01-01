@@ -25,7 +25,7 @@ def package():
         subprocess.run([
             str(flet), "pack", "main.py", "--name", "FITE",
             "--product-name", "FITE", "--file-description", "FITE",
-            "--product-version", "0.1.0.0", "--file-version", "0.1.0.0",
+            "--product-version", "0.2.0.0", "--file-version", "0.2.0.0",
             "--add-data", "GUI/assets:GUI/assets",
             "--", "--icon", "NONE",
         ], cwd=work, check=True)

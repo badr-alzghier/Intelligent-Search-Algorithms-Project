@@ -10,6 +10,7 @@ SECTIONS = {
     "instructors": ("Instructors", I.PEOPLE_OUTLINE_ROUNDED),
     "rooms": ("Rooms", I.MEETING_ROOM_OUTLINED),
     "assignments": ("Assignments", I.ASSIGNMENT_IND_OUTLINED),
+    "validation": ("Validation", I.FACT_CHECK_OUTLINED),
     "datasets": ("Datasets", I.STORAGE_ROUNDED),
 }
 
@@ -50,7 +51,7 @@ def sidebar(active_section, navigate, *, width, height, compact):
         ft.Container(ft.Column(items, spacing=6, scroll=ft.ScrollMode.AUTO),
                      padding=P.symmetric(horizontal=10 if compact else 16), expand=True),
     ]
-    if not compact and height >= 620:
+    if not compact and height >= 675:
         parts.append(ft.Image("campus.svg", width=width, opacity=0.82,
                               height=width * 200 / 260, fit=ft.BoxFit.FILL,
                               exclude_from_semantics=True))
