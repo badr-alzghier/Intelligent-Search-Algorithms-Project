@@ -4,13 +4,19 @@ import flet as ft
 
 from Data import SPECIALIZATIONS
 from .controls import (
-    BLUSH, CANVAS, CENTER, I, INK, LINE, MUTED, OUTLINE, P, STRETCH, W, WHITE, WINE,
-    empty_state, icon_btn, line, menu_item, popup, primary, text,
+    BLUSH, CENTER, I, INK, MUTED, OUTLINE, P, RADIUS, SOFT_INK, STRETCH,
+    TABLE_HEADER, TABLE_PAD, W, WHITE, WINE, empty_state, heading, icon_btn, line,
+    input_border, menu_item, popup, primary, text,
 )
 from .editors import Editors
 from .navigation import SECTIONS, sidebar
 from .records import RecordTable
 from .validation import ValidationView
+
+
+TITLE_HEIGHT = 40
+TOOLBAR_HEIGHT = 40
+FOOTER_HEIGHT = 52
 
 
 class Workspace:
@@ -54,7 +60,7 @@ class Workspace:
         self.page.show_dialog(ft.SnackBar(
             text(message, 14, WHITE), bgcolor=INK, duration=1700,
             behavior=ft.SnackBarBehavior.FLOATING, width=min(self.width - 36, 290),
-            shape=ft.RoundedRectangleBorder(radius=14),
+            shape=ft.RoundedRectangleBorder(radius=RADIUS),
         ))
 
     def open_dataset(self, key):
@@ -75,15 +81,16 @@ class Workspace:
         ]
         items += [
             menu_item("New dataset", lambda _: self.edit.dataset(), I.ADD_ROUNDED, WINE),
-            menu_item("Manage datasets", lambda _: self.go("datasets"), I.STORAGE_ROUNDED),
+            menu_item("Manage datasets", lambda _: self.go("datasets"), I.DATASET_OUTLINED),
         ]
         switcher = ft.Container(
             ft.Row([
-                ft.Icon(I.FOLDER_OPEN_OUTLINED, size=21, color=WINE),
-                line(self.lib.current["name"], 14, INK, W.W_600, expand=True, expand_loose=True),
-                ft.Icon(I.KEYBOARD_ARROW_DOWN_ROUNDED, size=19, color=MUTED),
-            ], spacing=9, tight=True),
-            height=40, max_width=min(330, self.body_width - (405 if stale else 230)),
+                ft.Icon(I.FOLDER_OPEN_OUTLINED, size=19, color=SOFT_INK),
+                line(self.lib.current["name"], 14, SOFT_INK, W.W_600,
+                     expand=True, expand_loose=True),
+                ft.Icon(I.KEYBOARD_ARROW_DOWN_ROUNDED, size=18, color=MUTED),
+            ], spacing=8, tight=True),
+            height=40, max_width=min(360, self.body_width - (360 if stale else 200)),
         )
         controls = [popup(items, "Switch dataset", switcher), ft.Container(expand=True)]
         if stale:
@@ -93,21 +100,20 @@ class Workspace:
             controls.extend([
                 ft.Icon(I.CHECK_CIRCLE_OUTLINE_ROUNDED, size=16, color=MUTED),
                 line("Saved locally", 13, MUTED),
-                ft.Container(width=1, height=21, bgcolor=LINE, margin=P.symmetric(horizontal=9)),
+                ft.Container(width=4),
             ])
         controls.append(icon_btn(I.HELP_OUTLINE_ROUNDED, "Help", lambda _: self.edit.help(), size=21))
         return ft.Container(
-            ft.Row(controls, spacing=7), bgcolor=CANVAS, height=self.bar_height,
-            padding=P.only(left=self.gutter, right=self.gutter - 7),
-            border=ft.Border.only(bottom=ft.BorderSide(1, LINE)),
+            ft.Row(controls, spacing=8), height=self.bar_height,
+            padding=P.only(left=self.gutter, right=self.gutter - 8),
         )
 
     def add_button(self):
         if self.kind == "datasets":
             return primary("New dataset", lambda _: self.edit.dataset(), I.ADD_ROUNDED)
         if self.kind == "assignments":
-            return ft.OutlinedButton("Add instructor", icon=I.PERSON_ADD_OUTLINED,
-                                     on_click=lambda _: self.add_instructor(), height=43)
+            return ft.TextButton("Add instructor", icon=I.PERSON_ADD_OUTLINED,
+                                 on_click=lambda _: self.add_instructor(), height=40)
         kind = self.kind
         def add(_):
             if kind == "courses":
@@ -145,8 +151,10 @@ class Workspace:
         self.ascending = not self.ascending
         self.show_page(0)
 
-    def filter(self, key, value):
-        if value is None:
+    def filter(self, key=None, value=None):
+        if key is None:
+            self.filters.clear()
+        elif value is None:
             self.filters.pop(key, None)
         else:
             self.filters[key] = value
@@ -162,17 +170,20 @@ class Workspace:
                  for v, name in options]
         shown = ft.Container(
             ft.Row([
-                line(label, 13.5, WINE if selected else INK, W.W_500),
-                ft.Icon(I.KEYBOARD_ARROW_DOWN_ROUNDED, color=MUTED, size=19),
-            ], tight=True, spacing=10, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            padding=P.symmetric(horizontal=14), bgcolor=BLUSH if selected else WHITE,
-            border_radius=12, border=ft.Border.all(1, "#DDBCC6" if selected else OUTLINE),
-            height=44, min_width=min_width,
+                line(label, 14, WINE if selected else SOFT_INK, W.W_500),
+                ft.Icon(I.KEYBOARD_ARROW_DOWN_ROUNDED, color=MUTED, size=17),
+            ], tight=True, spacing=8, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            padding=P.symmetric(horizontal=12), bgcolor=BLUSH if selected else WHITE,
+            border_radius=RADIUS, border=ft.Border.all(1, BLUSH if selected else OUTLINE),
+            height=TOOLBAR_HEIGHT, min_width=min_width,
         )
         return popup(items, title, shown)
 
     def filter_controls(self):
         menus = []
+        if self.filters:
+            menus.append(ft.TextButton("Clear filters", height=TOOLBAR_HEIGHT,
+                                       on_click=lambda _: self.filter()))
         if self.kind in ("courses", "assignments"):
             menus.append(self.filter_menu("year", "All years", [(4, "Year 4"), (5, "Year 5")], 112))
             if self.kind == "courses":
@@ -187,7 +198,7 @@ class Workspace:
         elif self.kind == "rooms":
             menus.append(self.filter_menu("type", "All types",
                                           [(s, s) for s in ("Lecture hall", "Lab")], 142))
-        return ft.Row(menus, tight=True, spacing=10, scroll=ft.ScrollMode.AUTO if self.stacked else None)
+        return ft.Row(menus, tight=True, spacing=8, scroll=ft.ScrollMode.AUTO if self.stacked else None)
 
     def toolbar(self):
         def changed(_):
@@ -203,23 +214,28 @@ class Workspace:
         clear.visible = bool(self.query)
         noun = "courses" if self.kind == "assignments" else self.kind
         search = ft.TextField(
-            hint_text="Search " + noun + "…", value=self.query, height=44, text_size=14,
-            on_change=changed, prefix_icon=ft.Icon(I.SEARCH_ROUNDED, size=21, color=MUTED),
-            suffix_icon=clear, expand=not self.stacked,
+            hint_text="Search " + noun, value=self.query, height=TOOLBAR_HEIGHT,
+            text_size=14, dense=True, border=input_border(),
+            content_padding=P.symmetric(vertical=8, horizontal=12),
+            on_change=changed, prefix_icon=ft.Icon(I.SEARCH_ROUNDED, size=20, color=MUTED),
+            suffix_icon=clear, expand=not self.stacked, expand_loose=True,
+            max_width=None if self.stacked else 320,
         )
         self.filter_box = ft.Container(self.filter_controls())
         if self.kind == "datasets":
-            return ft.Row([search], height=44)
+            return ft.Row([search], height=TOOLBAR_HEIGHT)
         if self.stacked:
-            return ft.Column([search, self.filter_box], spacing=10, horizontal_alignment=STRETCH)
-        return ft.Row([search, self.filter_box], spacing=12)
+            return ft.Column([search, self.filter_box], spacing=8, horizontal_alignment=STRETCH)
+        return ft.Row([search, self.filter_box], spacing=16, height=TOOLBAR_HEIGHT,
+                      alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
 
     def page_button(self, number):
         active = number == self.index
         return ft.Container(
-            line(str(number + 1), 13, WINE if active else MUTED, W.W_600),
-            width=32, height=32, bgcolor=BLUSH if active else None, border_radius=9,
+            line(str(number + 1), 14, WINE if active else SOFT_INK, W.W_600 if active else W.W_400),
+            width=32, height=32, bgcolor=BLUSH if active else None, border_radius=RADIUS,
             alignment=CENTER, on_click=lambda _: self.show_page(number), ink=True,
+            tooltip=f"Page {number + 1}",
         )
 
     def show_page(self, number):
@@ -246,6 +262,14 @@ class Workspace:
             controls=[table.row(r, self.row_height) for r in rows[start:end]],
             spacing=0, expand=True, padding=0,
         ))
+        noun = "courses" if self.kind == "assignments" else self.kind
+        if pages == 1:
+            caption = f"{count} {noun if count != 1 else noun[:-1]}"
+            self.listing.controls.append(ft.Container(
+                line(caption, 13, MUTED), height=FOOTER_HEIGHT,
+                alignment=ft.Alignment.CENTER_LEFT, padding=P.only(left=TABLE_PAD),
+            ))
+            return
         prev = icon_btn(I.CHEVRON_LEFT_ROUNDED, "Previous page",
                         lambda _: self.show_page(self.index - 1))
         nxt = icon_btn(I.CHEVRON_RIGHT_ROUNDED, "Next page", lambda _: self.show_page(self.index + 1))
@@ -253,47 +277,36 @@ class Workspace:
         nxt.disabled = self.index == pages - 1
         left = max(0, min(self.index - 1, pages - 3))
         nums = [self.page_button(i) for i in range(left, min(left + 3, pages))]
-        caption = f"{start + 1}–{end} of {count}"
-        if self.body_width >= 500:
-            caption = "Showing " + caption + " " + ("courses" if self.kind == "assignments" else self.kind)
+        caption = f"{start + 1}–{end} of {count} {noun}"
         self.listing.controls.append(ft.Container(
-            ft.Row([line(caption, 13, MUTED, expand=True), prev, *nums, nxt], spacing=3),
-            padding=P.only(left=table.pad, right=table.pad - 7), height=56,
+            ft.Row([line(caption, 13, MUTED, expand=True), prev, *nums, nxt], spacing=4),
+            padding=P.only(left=TABLE_PAD, right=4), height=FOOTER_HEIGHT,
         ))
 
     def catalog_view(self, top, gap, bottom):
         self.stacked = self.body_width < 630 and self.kind != "datasets"
-        overhead = self.bar_height + top + 46 + 2 * gap + (98 if self.stacked else 44) + bottom
-        rows_height = self.height - overhead - 104
-        self.limit = min(14, max(1, int(rows_height / 68)))
-        self.row_height = min(86, max(60, rows_height / self.limit))
+        toolbar_height = TOOLBAR_HEIGHT * 2 + 8 if self.stacked else TOOLBAR_HEIGHT
+        rows_height = (self.height - self.bar_height - top - bottom - 2 * gap
+                       - TITLE_HEIGHT - toolbar_height - TABLE_HEADER - FOOTER_HEIGHT)
+        self.limit = min(16, max(1, int(rows_height / 56)))
+        self.row_height = min(68, max(52, rows_height / self.limit))
         label, _ = SECTIONS[self.kind]
-        heading = ft.Row([
-            line(label, 33, INK, W.W_700,
-                 style=ft.TextStyle(letter_spacing=-0.9), expand=True, expand_loose=True),
-            ft.Container(line(str(len(self.records())), 13, WINE, W.W_600), bgcolor=BLUSH,
-                         border_radius=18, padding=P.symmetric(horizontal=10, vertical=4)),
-        ], spacing=12, tight=True, expand=True)
-        self.listing = ft.Column(spacing=0, horizontal_alignment=STRETCH)
+        self.listing = ft.Column(spacing=0, expand=True, horizontal_alignment=STRETCH)
         self.show_page(self.index)
-        table = ft.Container(
-            self.listing, bgcolor=WHITE, border=ft.Border.all(1, LINE),
-            border_radius=18, clip_behavior=ft.ClipBehavior.ANTI_ALIAS, expand=True,
-        )
         return ft.Column([
-            ft.Row([heading, self.add_button()], height=46, spacing=8),
-            self.toolbar(), table,
+            ft.Row([heading(label), self.add_button()], height=TITLE_HEIGHT),
+            self.toolbar(), self.listing,
         ], horizontal_alignment=STRETCH, spacing=gap)
 
     def render(self):
         self.width, self.height = self.page.width or 1300, self.page.height or 820
         self.rail = self.width < 1020
-        self.nav_width = 74 if self.rail else 232 if self.width < 1240 else 248
-        self.gutter = 25 if self.rail else 32 if self.width < 1240 else 42
+        self.nav_width = 72 if self.rail else 208 if self.width < 1240 else 224
+        self.gutter = 20 if self.rail else 28 if self.width < 1240 else 40
         self.body_width = self.width - self.nav_width - 2 * self.gutter
-        short = self.height < 670
-        self.bar_height = 54 if short else 68
-        top, gap, bottom = (14, 12, 14) if short else (29, 21, 28)
+        short = self.height < 640
+        self.bar_height = 56 if short else 72
+        top, gap, bottom = (8, 12, 8) if short else (16, 16, 12)
         body = (self.validation.view(gap) if self.kind == "validation"
                 else self.catalog_view(top, gap, bottom))
         main = ft.Column([

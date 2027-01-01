@@ -5,10 +5,10 @@ import flet as ft
 from Algorithms.timetable import InvalidInputs, Timetable
 from Data.common import DAYS, SLOTS_PER_DAY, TIMES
 from .controls import (
-    BLUSH, CENTER, DANGER, I, INK, LINE, MUTED, P, STRETCH, SUBTLE, W, WHITE,
-    line, panel_title, primary, select, text,
+    DANGER, I, LINE, MUTED, P, RADIUS, SOFT_INK, STRETCH, SUBTLE, SUCCESS, TABLE_HEADER,
+    TABLE_PAD, W, WARNING, heading, line, panel_title, primary, select, text,
 )
-from .records import SUBJECTS, identity, subject_icon, symbol
+from .records import SUBJECTS, identity
 
 
 class ValidationView:
@@ -70,11 +70,10 @@ class ValidationView:
         return ft.Container(
             ft.Row([
                 ft.Container(panel_title(issue.title, issue.message), expand=True),
-                ft.TextButton(label, icon=I.EDIT_OUTLINED if issue.record_id else I.ADD_ROUNDED,
-                              on_click=lambda _: self._fix(issue)),
+                ft.TextButton(label, on_click=lambda _: self._fix(issue)),
             ], spacing=16),
             border=ft.Border.only(bottom=ft.BorderSide(1, LINE)),
-            padding=P.symmetric(horizontal=20, vertical=14),
+            padding=P.symmetric(horizontal=TABLE_PAD, vertical=10),
         )
 
     def _place(self, table, session, teacher):
@@ -115,28 +114,24 @@ class ValidationView:
         for key, session in table.sessions.items():
             course = courses[key[0]]
             teacher = people[session.instructor_id]
-            spec, ink, tint = SUBJECTS[course["specialization"]]
-            item = identity(symbol(subject_icon(course), ink, tint), session.title,
+            spec = SUBJECTS[course["specialization"]]
+            item = identity(session.title,
                             f'{spec} {course["year"]}  ·  {teacher["name"]}  ·  {session.hours} hrs')
             item.expand = True
             cells = [item]
             if key in table.placements:
                 choice = table.placements[key]
-                cells.extend([
-                    ft.Column([
-                        line(rooms[choice.room_id], 14, weight=W.W_600, tooltip=rooms[choice.room_id]),
-                        line(f"{DAYS[choice.day][:3]}  {TIMES[choice.start]}–{TIMES[choice.end]}",
-                             12, MUTED),
-                    ], width=150, tight=True, spacing=3),
-                    ft.TextButton("Undo", icon=I.UNDO_ROUNDED,
-                                  on_click=lambda _, k=key: undo(k)),
-                ])
+                when = f"{DAYS[choice.day][:3]}  {TIMES[choice.start]}–{TIMES[choice.end]}"
+                placement = identity(rooms[choice.room_id], when)
+                placement.width = 150
+                cells.extend([placement, ft.TextButton("Undo", on_click=lambda _, k=key: undo(k))])
             else:
-                cells.append(ft.TextButton("Place", icon=I.ADD_ROUNDED,
-                             on_click=lambda _, s=session, t=teacher: self._place(table, s, t)))
-            yield ft.Container(ft.Row(cells, spacing=14), height=68,
+                cells.append(ft.TextButton(
+                    "Place", on_click=lambda _, s=session, t=teacher: self._place(table, s, t),
+                ))
+            yield ft.Container(ft.Row(cells, spacing=16), height=60,
                                border=ft.Border.only(bottom=ft.BorderSide(1, LINE)),
-                               padding=P.symmetric(horizontal=20))
+                               padding=P.symmetric(horizontal=TABLE_PAD))
 
     def view(self, gap):
         data = self.lib.current
@@ -149,33 +144,28 @@ class ValidationView:
             self.check()
             self.render()
 
-        header = [line("Validation", 33, INK, W.W_700, expand=True,
-                       style=ft.TextStyle(letter_spacing=-0.9))]
+        header = [heading("Validation")]
         if stale or issues:
             header.append(primary("Recheck inputs", recheck, I.REFRESH_ROUNDED))
         if stale:
-            icon, color, tint = I.UPDATE_ROUNDED, "#92451E", "#FBE7DB"
+            icon, color = I.UPDATE_ROUNDED, WARNING
             title = "Results are outdated"
-            detail = "Scheduling inputs changed. Recheck to start a new trial with the current data."
+            detail = "Scheduling inputs changed. Recheck to start a new trial."
         elif issues:
-            icon, color, tint = I.ERROR_OUTLINE_ROUNDED, DANGER, BLUSH
+            icon, color = I.ERROR_OUTLINE_ROUNDED, DANGER
             title = "1 input issue" if len(issues) == 1 else f"{len(issues)} input issues"
-            detail = "Your draft is saved. Correct these entries before placing sessions."
+            detail = "Your draft is saved. Fix the issues below before placing sessions."
         else:
-            icon, color, tint = I.TASK_ALT_ROUNDED, "#216550", "#E1F2EA"
+            icon, color = I.TASK_ALT_ROUNDED, SUCCESS
             title = "Timetable complete" if table.complete else "Input checks passed"
-            detail = ("Every required session has one valid placement." if table.complete else
-                      "Each session fits individually. Place sessions below to check for conflicts.")
-        banner = ft.Container(
-            ft.Row([
-                ft.Container(ft.Icon(icon, size=25, color=color), width=44, height=44,
-                             alignment=CENTER, bgcolor=tint, border_radius=14),
-                ft.Column([text(title, 16, weight=W.W_600), text(detail, 13, MUTED)],
-                          tight=True, spacing=4, expand=True),
-            ], spacing=14),
-            padding=18, border_radius=16, bgcolor=WHITE, border=ft.Border.all(1, LINE),
-        )
-        controls = [ft.Row(header, height=46), banner]
+            detail = ("Every required session has a valid placement." if table.complete else
+                      "Each session fits on its own. Place sessions to check for conflicts.")
+        status = ft.Row([
+            ft.Icon(icon, size=20, color=color),
+            ft.Column([text(title, 14, weight=W.W_600), text(detail, 13, MUTED)],
+                      tight=True, spacing=2, expand=True),
+        ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.START)
+        controls = [ft.Row(header, height=40), status]
         if not stale:
             if issues:
                 label, count = "Entries to review", ""
@@ -184,14 +174,13 @@ class ValidationView:
                 label = "Trial placements"
                 count = f"{len(table.placements)} of {len(table.sessions)} placed"
                 rows = list(self._sessions(table))
-            heading = ft.Container(ft.Row([
-                line(label, 14, weight=W.W_600, expand=True), line(count, 13, MUTED),
-            ]), height=46, bgcolor=SUBTLE, padding=P.symmetric(horizontal=20))
-            controls.append(ft.Container(
-                ft.Column([heading, ft.ListView(rows, expand=True, spacing=0, padding=0,
-                                                key=f'checks-{data["id"]}-{bool(issues)}')],
-                          spacing=0, horizontal_alignment=STRETCH),
-                border=ft.Border.all(1, LINE), border_radius=18, bgcolor=WHITE, expand=True,
-                clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
-            ))
+            table_header = ft.Container(
+                ft.Row([line(label, 13, SOFT_INK, W.W_500, expand=True), line(count, 13, MUTED)]),
+                height=TABLE_HEADER, bgcolor=SUBTLE, border_radius=RADIUS,
+                padding=P.symmetric(horizontal=TABLE_PAD),
+            )
+            listing = ft.ListView(rows, expand=True, spacing=0, padding=0,
+                                  key=f'checks-{data["id"]}-{bool(issues)}')
+            controls.append(ft.Column([table_header, listing], expand=True, spacing=0,
+                                      horizontal_alignment=STRETCH))
         return ft.Column(controls, horizontal_alignment=STRETCH, spacing=gap)

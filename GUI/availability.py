@@ -3,11 +3,15 @@
 import flet as ft
 
 from Data.common import DAYS, TIMES
+from .controls import (
+    BLUSH, CENTER, I, MUTED, OUTLINE, RADIUS, STRETCH, SUBTLE, SUCCESS, SUCCESS_BG,
+    W, WARNING, WARNING_BG, WHITE, WINE, line, text,
+)
 
 
-_WINE = "#7A193B"
-_MUTED = "#756970"
 _HOURS = [f"{start}–{end}" for start, end in zip(TIMES, TIMES[1:])]
+_TIME_WIDTH = 88
+_CELL_HEIGHT = 28
 _AVAILABLE, _SPECIAL, _OFF = range(3)
 
 
@@ -16,21 +20,20 @@ class WeeklyEditor:
 
     def __init__(self, availability, secondary, room=False):
         self._styles = [
-            ("Available", ft.Icons.CHECK_ROUNDED, _WINE, "#F8E8ED"),
-            ("Booked", ft.Icons.BLOCK_ROUNDED, "#92451E", "#FBE7DB") if room else
-            ("Preferred", ft.Icons.STAR_ROUNDED, "#206854", "#DCF2E9"),
-            ("Unavailable", ft.Icons.REMOVE_ROUNDED, "#726A70", "#F1EFEF"),
+            ("Available", I.CHECK_ROUNDED, WINE, BLUSH),
+            ("Booked", I.BLOCK_ROUNDED, WARNING, WARNING_BG) if room else
+            ("Preferred", I.STAR_ROUNDED, SUCCESS, SUCCESS_BG),
+            ("Unavailable", I.REMOVE_ROUNDED, MUTED, SUBTLE),
         ]
         self._buttons = [self._button(mode) for mode in range(3)]
         self._select(_AVAILABLE)
         self._cells = {}
         rows = [self._headings()]
         for slot, hour in enumerate(_HOURS):
-            row = ft.Row([ft.Text(hour, size=11.5, width=82, color=_MUTED)], spacing=4)
+            row = ft.Row([line(hour, 12, MUTED, width=_TIME_WIDTH)], spacing=4)
             for day in range(len(DAYS)):
                 cell = ft.Container(
-                    expand=True, height=25, border_radius=6, ink=True,
-                    alignment=ft.Alignment.CENTER,
+                    expand=True, height=_CELL_HEIGHT, border_radius=4, ink=True, alignment=CENTER,
                     on_click=lambda _, d=day, s=slot: self._toggle(d, s),
                 )
                 self._cells[day, slot] = cell
@@ -46,27 +49,26 @@ class WeeklyEditor:
         self.control = ft.Column(
             [
                 ft.Row([
-                    ft.Text("Weekly hours", expand=True, size=15, color="#2D2328",
-                            weight=ft.FontWeight.W_600),
-                    ft.TextButton("All week", height=32, on_click=lambda _: self._fill(True),
+                    line("Weekly hours", 14, weight=W.W_600, expand=True),
+                    ft.TextButton("All week", height=36, on_click=lambda _: self._fill(True),
                                   tooltip="Open every hour and keep marked times"),
-                    ft.TextButton("Clear", height=32, on_click=lambda _: self._fill(False),
+                    ft.TextButton("Clear", height=36, on_click=lambda _: self._fill(False),
                                   tooltip="Remove all weekly hours"),
                 ], spacing=0),
-                ft.Row(self._buttons, spacing=4),
-                ft.Text("Choose a status, then select an hour or a day.", size=12, color=_MUTED),
+                ft.Row(self._buttons, spacing=8),
+                text("Choose a status, then select an hour or a day.", 13, MUTED),
                 ft.Column(rows, spacing=4, tight=True),
             ],
-            spacing=6, tight=True, horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            spacing=8, tight=True, horizontal_alignment=STRETCH,
         )
 
     def _headings(self):
-        row = ft.Row([ft.Text("Time", size=12, color=_MUTED, width=82)], spacing=4)
+        row = ft.Row([line("Time", 12, MUTED, W.W_500, width=_TIME_WIDTH)], spacing=4)
         for day, name in enumerate(DAYS):
             row.controls.append(ft.Container(
-                ft.Text(name[:3], size=12, weight=ft.FontWeight.W_600, color=_WINE),
-                expand=True, height=25, alignment=ft.Alignment.CENTER,
-                border_radius=6, ink=True, tooltip=f"Apply to all of {name}",
+                line(name[:3], 12, WINE, W.W_600),
+                expand=True, height=_CELL_HEIGHT, alignment=CENTER,
+                border_radius=4, ink=True, tooltip=f"Apply to all of {name}",
                 on_click=lambda _, d=day: self._toggle(d),
             ))
         return row
@@ -75,11 +77,10 @@ class WeeklyEditor:
         label, icon, color, _ = self._styles[mode]
         return ft.Container(
             ft.Row([
-                ft.Icon(icon, size=14, color=color),
-                ft.Text(label, size=12, color=color, weight=ft.FontWeight.W_500,
-                        expand=True, expand_loose=True, no_wrap=True),
-            ], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
-            expand=True, height=34, border_radius=18, ink=True, animate=120,
+                ft.Icon(icon, size=16, color=color),
+                line(label, 13, color, W.W_500, expand=True, expand_loose=True),
+            ], spacing=4, alignment=ft.MainAxisAlignment.CENTER),
+            expand=True, height=36, border_radius=RADIUS, ink=True, animate=120,
             on_click=lambda _: self._select(mode),
         )
 
@@ -87,9 +88,8 @@ class WeeklyEditor:
         self._mode = mode
         for index, button in enumerate(self._buttons):
             label, _, color, tint = self._styles[index]
-            button.bgcolor = tint if index == mode else "#FFFFFF"
-            button.border = ft.Border.all(1.5 if index == mode else 1,
-                                          color if index == mode else "#E9E3E4")
+            button.bgcolor = tint if index == mode else WHITE
+            button.border = ft.Border.all(1.5, color) if index == mode else ft.Border.all(1, OUTLINE)
             button.tooltip = f"{label} selected" if index == mode else f"Mark as {label.lower()}"
 
     def _paint(self, day, slot, mode):
@@ -99,7 +99,7 @@ class WeeklyEditor:
         label, icon, color, tint = self._styles[mode]
         cell.data = mode
         cell.bgcolor = tint
-        cell.content = ft.Icon(icon, size=14, color=color)
+        cell.content = ft.Icon(icon, size=16, color=color)
         cell.tooltip = f"{DAYS[day]} {_HOURS[slot]} · {label}"
 
     def _toggle(self, day, slot=None):
