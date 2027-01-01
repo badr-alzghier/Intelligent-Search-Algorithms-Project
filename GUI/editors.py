@@ -66,26 +66,28 @@ class Editors:
                 self.refresh(**result)
 
         header = ft.Row([
-            line(title, 22, weight=W.W_600, expand=True),
+            line(title, 20, weight=W.W_600, expand=True),
             icon_btn(I.CLOSE_ROUNDED, "Close", lambda _: self.page.pop_dialog()),
-        ])
-        buttons = [ft.TextButton("Cancel", on_click=lambda _: self.page.pop_dialog())]
+        ], spacing=8)
         if action:
-            buttons.append(primary(action, save, color=DANGER if danger else WINE, height=42))
+            buttons = [
+                ft.TextButton("Cancel", height=40, on_click=lambda _: self.page.pop_dialog()),
+                primary(action, save, color=DANGER if danger else WINE),
+            ]
         else:
-            buttons = [primary("Got it", lambda _: self.page.pop_dialog(), height=42)]
-        inset = 16 if self.narrow else 26
+            buttons = [primary("Got it", lambda _: self.page.pop_dialog())]
+        inset = 16 if self.narrow else 24
         self.page.show_dialog(ft.AlertDialog(
-            modal=True, bgcolor=WHITE, elevation=4, barrier_color="#66281C22",
-            shape=ft.RoundedRectangleBorder(radius=24), inset_padding=P.all(12),
-            title=ft.Column([header, error], spacing=5, tight=True),
-            title_padding=P.only(left=inset, right=inset - 6, top=18, bottom=12),
+            modal=True, bgcolor=WHITE, elevation=2, barrier_color="#52181A1D",
+            shape=ft.RoundedRectangleBorder(radius=16), inset_padding=P.all(16),
+            title=ft.Column([header, error], spacing=8, tight=True),
+            title_padding=P.only(left=inset, right=inset - 8, top=16, bottom=8),
             content=ft.Container(
                 ft.Column(controls, tight=True, spacing=16, horizontal_alignment=STRETCH),
-                width=width, padding=P.only(top=5, bottom=3),
+                width=width,
             ),
-            content_padding=P.symmetric(horizontal=inset, vertical=4),
-            actions_padding=P.symmetric(horizontal=inset, vertical=18),
+            content_padding=P.symmetric(horizontal=inset, vertical=8),
+            actions_padding=P.symmetric(horizontal=inset, vertical=16),
             scrollable=True, actions=buttons,
         ))
 
@@ -153,7 +155,7 @@ class Editors:
         lecture = select("Lecture duration", record.get("lecture_hours", SESSION_HOURS[0]), durations)
         practical = select("Practical duration", record.get("practical_hours", SESSION_HOURS[0]), durations)
         lecturer = person_select("Lecture instructor", record.get("instructor_id"), people)
-        group_rows = ft.Column(tight=True, spacing=14, horizontal_alignment=STRETCH)
+        group_rows = ft.Column(tight=True, spacing=16, horizontal_alignment=STRETCH)
         groups = []
 
         def remove(entry, row):
@@ -182,7 +184,7 @@ class Editors:
             group_name = field("Group name", group["name"])
             teacher = person_select("Instructor", group.get("instructor_id"), people)
             shared = list(group.get("shared", []))
-            link = ft.TextButton(icon=I.LINK_ROUNDED, height=32)
+            link = ft.TextButton(icon=I.LINK_ROUNDED, height=36)
             def update_label():
                 link.content = f"Shared students ({len(shared)})" if shared else "Link shared students"
 
@@ -196,7 +198,7 @@ class Editors:
             row = ft.Column([
                 single_or_pair(group_name, teacher, self.narrow, 2, 3),
                 ft.Row([link, ft.Container(expand=True), delete], spacing=0),
-            ], spacing=1, tight=True, horizontal_alignment=STRETCH)
+            ], spacing=4, tight=True, horizontal_alignment=STRETCH)
             group_rows.controls.append(row)
 
         def append_group(_):
@@ -231,8 +233,9 @@ class Editors:
             single_or_pair(lecture, practical, self.narrow),
             lecturer,
             ft.Divider(height=1, color=LINE),
-            ft.Row([line("Practical groups", 15, weight=W.W_600, expand=True),
-                    ft.TextButton("Add group", icon=I.ADD_ROUNDED, on_click=append_group)]),
+            ft.Row([line("Practical groups", 14, weight=W.W_600, expand=True),
+                    ft.TextButton("Add group", icon=I.ADD_ROUNDED, height=36,
+                                  on_click=append_group)], spacing=8),
             group_rows,
         ]
         self.dialog("Edit course" if original else "Add course", controls,

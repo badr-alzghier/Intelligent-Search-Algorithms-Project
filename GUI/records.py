@@ -3,29 +3,16 @@ import flet as ft
 
 from Data import DAYS, SPECIALIZATIONS
 from .controls import (
-    BLUSH, CENTER, DANGER, I, INK, LINE, MUTED, P, SUBTLE, W, WINE,
-    icon_btn, line, menu_item, pill, popup,
+    DANGER, I, INK, LINE, MUTED, P, RADIUS, SOFT_INK, SUBTLE, SUCCESS,
+    TABLE_HEADER, TABLE_PAD, W, WARNING, WINE, icon_btn, line, menu_item, popup,
 )
 
-# Keep the subject colors consistent across course and assignment lists.
-SUBJECTS = {
-    SPECIALIZATIONS[0]: ("AI", "#8A3050", "#F8E8ED"),
-    SPECIALIZATIONS[1]: ("Software", "#62518D", "#F0EBF9"),
-    SPECIALIZATIONS[2]: ("Networks", "#276760", "#E1F2EF"),
-}
-
-
-def subject_icon(course):
-    name = course["name"].casefold()
-    icons = [
-        ("search", I.ACCOUNT_TREE_OUTLINED), ("architecture", I.LAYERS_OUTLINED),
-        ("networks", I.HUB_OUTLINED), ("learning", I.PSYCHOLOGY_OUTLINED),
-        ("database", I.STORAGE_ROUNDED), ("cloud", I.CLOUD_OUTLINED),
-        ("knowledge", I.BUBBLE_CHART_OUTLINED), ("requirements", I.LIST_ALT_ROUNDED),
-        ("security", I.SECURITY_OUTLINED), ("vision", I.VISIBILITY_OUTLINED),
-        ("testing", I.CODE_ROUNDED), ("distributed", I.LAN_OUTLINED),
-    ]
-    return next((icon for word, icon in icons if word in name), I.MENU_BOOK_ROUNDED)
+SUBJECTS = dict(zip(SPECIALIZATIONS, ("AI", "Software", "Networks")))
+COURSE_COLUMNS = [
+    # Label, relative width and minimum table width for a separate column.
+    ("Course", 30, 0), ("Code", 10, 900), ("Specialization", 22, 660),
+    ("Year", 9, 580), ("Lecture", 10, 740), ("Practical", 10, 740), ("Groups", 8, 440),
+]
 
 
 def count_hours(windows):
@@ -41,27 +28,22 @@ def hours(value):
     return f"{value} hr" if value == 1 else f"{value} hrs"
 
 
-def symbol(icon, fg=WINE, bg=BLUSH, circle=False):
-    return ft.Container(
-        line(icon, 14, fg, W.W_600) if isinstance(icon, str) else ft.Icon(icon, color=fg, size=21),
-        alignment=CENTER, width=40, height=40, bgcolor=bg, border_radius=20 if circle else 12,
-    )
+def identity(title, subtitle=""):
+    lines = [line(title, 14, INK, W.W_600, tooltip=title)]
+    if subtitle:
+        lines.append(line(subtitle, 13, MUTED, tooltip=subtitle))
+    return ft.Column(lines, tight=True, spacing=2)
 
 
-def identity(mark, title, subtitle):
-    return ft.Row([
-        mark, ft.Column([
-            line(title, 14, INK, W.W_600, tooltip=title),
-            line(subtitle, 12, MUTED),
-        ], tight=True, spacing=3, expand=True),
-    ], spacing=13)
+def status(label, icon, color):
+    return ft.Row([ft.Icon(icon, size=16, color=color), line(label, 13, color, W.W_500)],
+                  spacing=6, tight=True)
 
 
 class RecordTable:
     def __init__(self, kind, width, library, editors, open_dataset):
         self.kind, self.width = kind, width
         self.lib, self.edit, self.open_dataset = library, editors, open_dataset
-        self.pad = 22 if width >= 820 else 13
         self.staff = {p["id"]: p["name"] for p in library.current["instructors"]}
         self.load = dict.fromkeys(self.staff, 0)
         for c in library.current["courses"]:
@@ -72,24 +54,23 @@ class RecordTable:
     def columns(self):
         # Column name, proportional width and minimum table width for visibility.
         if self.kind == "courses":
-            return [("Course", 34, 0), ("Specialization", 24, 680), ("Year", 10, 585),
-                    ("Lecture", 11, 790), ("Practical", 11, 790), ("Groups", 9, 440)]
+            return COURSE_COLUMNS
         if self.kind == "assignments":
-            return [("Course", 38, 0), ("Lecture instructor", 27, 600),
-                    ("Practicals assigned", 23, 740), ("Status", 17, 420)]
+            return [("Course", 36, 0), ("Lecture instructor", 26, 550),
+                    ("Practicals assigned", 22, 700), ("Status", 17, 420)]
         if self.kind == "instructors":
-            return [("Instructor", 32, 0), ("Role", 24, 560), ("Available days", 26, 780),
-                    ("Preferred", 14, 890), ("Sessions", 12, 400)]
+            return [("Instructor", 32, 0), ("Role", 24, 560), ("Available days", 26, 700),
+                    ("Preferred", 14, 820), ("Sessions", 12, 400)]
         if self.kind == "rooms":
-            return [("Room", 31, 0), ("Type", 22, 530), ("Open days", 24, 700),
-                    ("Booked", 16, 760), ("Available", 16, 400)]
+            return [("Room", 31, 0), ("Type", 22, 530), ("Open days", 24, 630),
+                    ("Booked", 16, 720), ("Available", 16, 400)]
         return [("Dataset", 41, 0), ("Courses", 15, 470),
-                ("Instructors", 16, 620), ("Rooms", 13, 700), ("", 16, 390)]
+                ("Instructors", 16, 590), ("Rooms", 13, 660), ("", 16, 390)]
 
     def cells(self, controls, action):
         visible = [
             ft.Container(control, expand=ratio, alignment=ft.Alignment.CENTER_LEFT,
-                         padding=P.only(right=5))
+                         padding=P.only(right=8))
             for (_, ratio, threshold), control in zip(self.columns(), controls)
             if self.width >= threshold
         ]
@@ -97,63 +78,64 @@ class RecordTable:
 
     def header(self, sort, ascending):
         arrow = I.ARROW_UPWARD_ROUNDED if ascending else I.ARROW_DOWNWARD_ROUNDED
-        titles = [line(title, 12.5, MUTED, W.W_500) for title, _, _ in self.columns()]
+        titles = [line(title, 13, SOFT_INK, W.W_600) for title, _, _ in self.columns()]
         titles[0] = ft.Container(
             ft.Row([titles[0], ft.Icon(arrow if ascending is not None else I.UNFOLD_MORE_ROUNDED,
                                        color=MUTED, size=16)], tight=True, spacing=6),
-            on_click=sort, tooltip="Sort by name", border_radius=6,
+            on_click=sort, tooltip="Sort by name", height=TABLE_HEADER, ink=True,
         )
         return ft.Container(
-            self.cells(titles, None), height=46, bgcolor=SUBTLE,
-            border=ft.Border.only(bottom=ft.BorderSide(1, LINE)),
-            padding=P.symmetric(horizontal=self.pad),
+            self.cells(titles, None), height=TABLE_HEADER, bgcolor=SUBTLE,
+            border_radius=RADIUS, padding=P.symmetric(horizontal=TABLE_PAD),
         )
 
     def course_cells(self, item):
         spec = item["specialization"]
-        short, fg, bg = SUBJECTS[spec]
+        code = item["code"]
         year = f'Year {item["year"]}'
-        subtitle = item["code"] or year
-        if self.width < 680 or self.kind == "assignments":
-            subtitle = "  ·  ".join(filter(None, (item["code"], short, year)))
-        mark = symbol(subject_icon(item), fg, bg)
-        title = identity(mark, item["name"], subtitle)
         groups = item["groups"]
         if self.kind == "assignments":
+            title = identity(item["name"], "  ·  ".join(filter(None, (code, SUBJECTS[spec], year))))
             person = self.staff.get(item["instructor_id"])
             assigned = sum(bool(g["instructor_id"]) for g in groups)
             complete = person and assigned == len(groups)
-            status = pill("Assigned", "#276760", "#E1F2EF") if complete else pill("Incomplete")
-            return [title, line(person or "Unassigned"), line(f"{assigned} of {len(groups)}"), status]
-        group_count = ft.Row([ft.Icon(I.GROUP_OUTLINED, size=17, color=MUTED),
-                              line(str(len(groups)))], spacing=6)
-        return [title, pill(spec if self.width >= 880 else short, fg, bg), line(year),
-                line(hours(item["lecture_hours"])), line(hours(item["practical_hours"])), group_count]
+            state = (status("Assigned", I.CHECK_CIRCLE_OUTLINE_ROUNDED, SUCCESS) if complete else
+                     status("Incomplete", I.ERROR_OUTLINE_ROUNDED, WARNING))
+            return [title, line(person or "Unassigned", tooltip=person),
+                    line(f"{assigned} of {len(groups)}"), state]
+
+        # Fold hidden columns into the course name on narrower screens.
+        lecture, practical = item["lecture_hours"], item["practical_hours"]
+        details = [code, SUBJECTS[spec], year, f"{lecture}h lecture", f"{practical}h practical",
+                   "1 group" if len(groups) == 1 else f"{len(groups)} groups"]
+        subtitle = "  ·  ".join(value for value, (_, _, threshold) in zip(details, COURSE_COLUMNS[1:])
+                               if value and self.width < threshold)
+        return [
+            identity(item["name"], subtitle),
+            line(code or "—", 13, SOFT_INK, tooltip=code, style=ft.TextStyle(font_family="Consolas")),
+            line(spec, 14, SOFT_INK, tooltip=spec),
+            line(str(item["year"])), line(hours(lecture)), line(hours(practical)),
+            line(str(len(groups))),
+        ]
 
     def resource_cells(self, item):
         available = count_hours(item["availability"])
-        day_summary = line(days(item["availability"]), 13, MUTED)
+        summary = days(item["availability"])
+        day_summary = line(summary, 14, SOFT_INK, tooltip=summary)
         if self.kind == "rooms":
-            lab = item["type"] == "Lab"
-            icon = I.SCIENCE_OUTLINED if lab else I.SCHOOL_OUTLINED
             booked = count_hours(item["blocked"])
-            title = identity(symbol(icon), item["name"],
-                             item["type"] if self.width < 530 else f"{hours(available)} open")
-            return [title, pill(item["type"]), day_summary, line(hours(booked)),
+            title = identity(item["name"], item["type"] if self.width < 530 else f"{hours(available)} open")
+            return [title, line(item["type"], color=SOFT_INK), day_summary, line(hours(booked)),
                     line(hours(available - booked))]
-        initials = "".join(s[0] for s in item["name"].removeprefix("Dr. ").split()[:2])
-        prof = item["role"] == "Professor"
-        fg, bg = (WINE, BLUSH) if prof else ("#276760", "#E1F2EF")
-        mark = symbol(initials.upper(), fg, bg, circle=True)
         sub = item["role"] if self.width < 560 else f"{hours(available)} available"
-        return [identity(mark, item["name"], sub), pill(item["role"], fg, bg), day_summary,
+        return [identity(item["name"], sub), line(item["role"], color=SOFT_INK), day_summary,
                 line(hours(count_hours(item["preferences"]))), line(str(self.load[item["id"]]))]
 
     def dataset_cells(self, item, active):
-        status = pill("Current") if active else line("Open", 13, WINE, W.W_600)
-        title = identity(symbol(I.FOLDER_OPEN_OUTLINED if active else I.FOLDER_OUTLINED),
-                         item["name"], "Current dataset" if active else "Saved locally")
-        return [title, *[line(str(len(item[k]))) for k in ("courses", "instructors", "rooms")], status]
+        state = (status("Current", I.CHECK_ROUNDED, WINE) if active else
+                 line("Open", 14, WINE, W.W_600))
+        title = identity(item["name"])
+        return [title, *[line(str(len(item[k]))) for k in ("courses", "instructors", "rooms")], state]
 
     def row(self, item, height):
         actions = []
@@ -191,7 +173,7 @@ class RecordTable:
         button = (icon_btn(I.EDIT_OUTLINED, "Edit assignments", click) if self.kind == "assignments"
                   else popup(actions, "Actions for " + item["name"], width=36, height=36))
         return ft.Container(
-            self.cells(contents, button), height=height, padding=P.symmetric(horizontal=self.pad),
+            self.cells(contents, button), height=height, padding=P.symmetric(horizontal=TABLE_PAD),
             on_click=click, ink=True,
             border=ft.Border.only(bottom=ft.BorderSide(1, LINE)),
         )
